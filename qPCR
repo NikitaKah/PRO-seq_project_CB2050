@@ -1,0 +1,101 @@
+library(tidyverse)
+library(scales)
+
+#Raw Ct scores
+time_levels <- c("2h Mock", "2h", "4h", "6h", "8h", "12h", "24h", "48h")
+
+ct <- tribble(
+  ~replicate,    ~time,     ~hk,    ~sinv,
+  "Replicate 1", "48h",     24.39,  10.43,
+  "Replicate 1", "24h",     24.18,  10.45,
+  "Replicate 1", "12h",     22.98,  11.47,
+  "Replicate 1", "8h",      22.02,  15.34,
+  "Replicate 1", "6h",      NA,     18.15,   # ACTB = 0 (failed) -> NA
+  "Replicate 1", "4h",      19.37,  22.11,
+  "Replicate 1", "2h",      19.61,  27.31,
+  "Replicate 1", "2h Mock", 19.99,  34.92,
+  
+  "Replicate 2", "48h",     25.54,  10.59,
+  "Replicate 2", "24h",     23.37,   9.93,
+  "Replicate 2", "12h",     20.05,  11.34,
+  "Replicate 2", "8h",      19.13,  14.62,
+  "Replicate 2", "6h",      19.69,  16.77,
+  "Replicate 2", "4h",      19.12,  20.96,
+  "Replicate 2", "2h",      19.75,  25.26,
+  "Replicate 2", "2h Mock", 22.64,  34.61,
+) |>
+  mutate(time = factor(time, levels = time_levels))
+
+calc <- ct |>
+  mutate(
+    dct  = sinv - hk,     # dCt = SINV - ACTB
+    expr = 2^(-dct)       # 2^-dCt
+  )
+
+#Average per time point (replicates 1 and 2)
+viral_load <- calc |>
+  group_by(time) |>
+  summarise(mean_expr = mean(expr, na.rm = TRUE),
+            n         = sum(!is.na(expr)),
+            .groups   = "drop")
+
+rep_cols <- c("Replicate 1" = "#B79CED",   # lavender
+              "Replicate 2" = "#C2185B",   # middle-to-dark pink
+              "Replicate 3" = "#F28C28")   # warm orange
+
+
+plain <- function(x) format(x, scientific = FALSE, trim = TRUE, drop0trailing = TRUE)
+
+my_theme <- theme_minimal(base_size = 13) +
+  theme(plot.title          = element_text(hjust = 0.5),
+        panel.grid.minor    = element_blank(),
+        panel.grid.major.x  = element_blank(),
+        legend.title        = element_blank(),
+        legend.position     = "bottom")
+
+x_lab <- "Time point"
+y_lab <- "Relative nsP4 RNA (2^-ΔCt, log scale)"
+
+#Average viral load (linear axis) ----
+p1 <- ggplot(viral_load, aes(x = time, y = mean_expr, group = 1)) +
+  geom_line(colour = "#6A3D7C", linewidth = 1.2) +
+  scale_y_continuous(breaks = seq(0, 25000, 5000), labels = plain) +
+  labs(title = "Average viral load",
+       x = x_lab,
+       y = "Relative nsP4 RNA (2^-ΔCt)") +
+  my_theme
+
+p1
+
+#Replicates 1 and 2 (log axis)
+p2 <- calc |>
+  filter(replicate %in% c("Replicate 1", "Replicate 2")) |>
+  ggplot(aes(x = time, y = expr, colour = replicate, group = replicate)) +
+  geom_line(linewidth = 1.2, na.rm = TRUE) +
+  scale_colour_manual(values = rep_cols) +
+  scale_y_log10(breaks = 10^(-5:5), labels = plain) +
+  labs(title = "Avr. (2^-ΔCt) of nsP4", x = NULL, y = NULL) +
+  my_theme
+
+#Each replicate (log axis)
+p3 <- ggplot(calc, aes(x = time, y = expr, colour = replicate, group = replicate)) +
+  geom_line(linewidth = 1.2, na.rm = TRUE) +
+  scale_colour_manual(values = rep_cols) +
+  scale_y_log10(breaks = 10^(-5:5), labels = plain) +
+  labs(title = "Average viral load", x = x_lab, y = y_lab) +
+  my_theme
+
+p3
+
+#Average viral load (log axis)
+p4 <- ggplot(viral_load, aes(x = time, y = mean_expr, group = 1)) +
+  geom_line(colour = "#6A3D7C", linewidth = 1.2) +
+  scale_y_log10(breaks = 10^(-5:5), labels = plain) +
+  labs(title = "Average viral load", x = x_lab, y = y_lab) +
+  my_theme
+
+
+ggsave("avr_rep1_2.png",     p1, width = 6, height = 4, dpi = 300)
+ggsave("sinv_rep1_2.png",    p2, width = 6, height = 4, dpi = 300)
+ggsave("sinv_per_rep.png",   p3, width = 6, height = 4, dpi = 300)
+ggsave("viral_load_avg.png", p4, width = 6, height = 4, dpi = 300)
